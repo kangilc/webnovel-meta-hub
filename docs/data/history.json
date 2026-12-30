@@ -14,12 +14,12 @@
     "ids": {
       "naver": "14290981",
       "ridi": "",
-      "munpia": "464879"
+      "kakao": ""
     },
-    "platforms": "네이버 시리즈, 문피아",
+    "platforms": "네이버 시리즈",
     "coverUrl": "https://comicthumb-phinf.pstatic.net/20260611_140/pocket_1781147167307srY8H_JPEG/%BE%C6%C6%F7%C4%AE%B8%B3%BD%BA%B8%A6_%BF%D5%BA%B9%C7%CF%B4%C2_%BB%F3%C5%C2%C3%A2_%B0%A2%BC%BA%C0%DA%B0%A1_%B5%C7%BE%FA%B4%D9_%C1%A6%C3%E2%BF%EB.jpg",
     "coverLocalPath": "data/covers/naver_14290981.jpg",
-    "fetchedAt": "2026-12-30T01:50:53.660Z",
+    "fetchedAt": "2026-12-30T05:24:48.527Z",
     "characters": "",
     "critique": ""
   }

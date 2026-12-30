@@ -288,7 +288,7 @@ function buildIdentifiersList(item) {
   const list = [];
   if (ids.naver) list.push({ scheme: "naver", val: ids.naver });
   if (ids.ridi) list.push({ scheme: "ridi", val: ids.ridi });
-  if (ids.munpia) list.push({ scheme: "munpia", val: ids.munpia });
+  if (ids.kakao) list.push({ scheme: "kakao", val: ids.kakao });
   return list;
 }
 
@@ -414,18 +414,16 @@ function selectItem(item) {
     const cls =
       v.status === "verified"
         ? "badge-ok"
-        : v.status === "mismatch"
+        : v.status === "mismatch" || v.status === "auth_required"
           ? "badge-warn"
-          : v.status === "spa_only"
-            ? "badge-muted"
-            : "badge-err";
+          : "badge-err";
     const label =
       v.status === "verified"
         ? "일치 검증"
         : v.status === "mismatch"
           ? "불일치 주의"
-          : v.status === "spa_only"
-            ? "URL만 확인(SPA)"
+          : v.status === "auth_required"
+            ? "로그인/성인인증 필요"
             : "조회 실패";
     const span = document.createElement("span");
     span.className = `badge ${cls}`;
@@ -538,7 +536,7 @@ async function saveEdits() {
 
 function renderCandidates(data) {
   const box = $("candidatesBox");
-  const all = [...(data.naver || []), ...(data.ridi || [])];
+  const all = [...(data.naver || []), ...(data.kakao || []), ...(data.ridi || [])];
   if (all.length === 0) {
     box.classList.add("hidden");
     setStatus("일치하는 후보가 없습니다. URL을 직접 입력해 보세요.", true);
@@ -548,7 +546,12 @@ function renderCandidates(data) {
   for (const c of all) {
     const row = document.createElement("div");
     row.className = "cand-item";
-    const label = c.platform === "naver" ? "네이버 시리즈" : "리디북스";
+    const label =
+      c.platform === "naver"
+        ? "네이버 시리즈"
+        : c.platform === "kakao"
+          ? "카카오페이지"
+          : "리디북스";
     row.innerHTML = `<div class="cand-info">
       <div class="cand-title">[${label}] ${escapeXml(c.title)}</div>
       <div class="cand-meta">${escapeXml(
@@ -563,6 +566,7 @@ function renderCandidates(data) {
       $("queryInput").value = c.url;
       if (c.platform === "naver") $("naverUrlInput").value = c.url;
       if (c.platform === "ridi") $("ridiUrlInput").value = c.url;
+      if (c.platform === "kakao") $("kakaoUrlInput").value = c.url;
       doFetch();
     });
     box.appendChild(row);
@@ -577,19 +581,21 @@ async function doSearch() {
     setStatus("GitHub Pages 모드에서는 후보 검색 대신 [조회 · 저장]으로 GitHub Actions를 실행하거나 로컬 서버를 실행하세요.");
     return;
   }
-  setStatus("네이버 시리즈 · 리디북스 검색 중...");
+  setStatus("네이버 시리즈 · 카카오페이지 · 리디북스 검색 중...");
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    setStatus(`후보 ${(data.naver?.length || 0) + (data.ridi?.length || 0)}건 검색됨`);
+    setStatus(
+      `후보 ${(data.naver?.length || 0) + (data.kakao?.length || 0) + (data.ridi?.length || 0)}건 검색됨`
+    );
     renderCandidates(data);
   } catch (err) {
     setStatus(`검색 실패: ${err.message}`, true);
   }
 }
 
-async function dispatchGitHubWorkflow({ query, naverUrl, ridiUrl, munpiaUrl, downloadCover }) {
+async function dispatchGitHubWorkflow({ query, naverUrl, ridiUrl, kakaoUrl, downloadCover }) {
   const { repo, branch, token } = state.settings;
   if (!repo || !token) {
     $("settingsModal").classList.remove("hidden");
@@ -615,7 +621,7 @@ async function dispatchGitHubWorkflow({ query, naverUrl, ridiUrl, munpiaUrl, dow
           query,
           naver_url: naverUrl,
           ridi_url: ridiUrl,
-          munpia_url: munpiaUrl,
+          kakao_url: kakaoUrl,
           download_cover: Boolean(downloadCover),
         },
       }),
@@ -664,10 +670,10 @@ async function doFetch() {
   const query = $("queryInput").value.trim();
   const naverUrl = $("naverUrlInput").value.trim();
   const ridiUrl = $("ridiUrlInput").value.trim();
-  const munpiaUrl = $("munpiaUrlInput").value.trim();
+  const kakaoUrl = $("kakaoUrlInput").value.trim();
   const downloadCover = $("chkDownloadCover").checked;
 
-  if (!query && !naverUrl && !ridiUrl && !munpiaUrl) {
+  if (!query && !naverUrl && !ridiUrl && !kakaoUrl) {
     return toast("작품명 또는 URL을 입력하세요.");
   }
 
@@ -678,7 +684,7 @@ async function doFetch() {
       const res = await fetch("/api/fetch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, naverUrl, ridiUrl, munpiaUrl, downloadCover, save: true }),
+        body: JSON.stringify({ query, naverUrl, ridiUrl, kakaoUrl, downloadCover, save: true }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -693,7 +699,7 @@ async function doFetch() {
       setStatus(`조회 완료: ${data.title} (${data.key})`);
       toast("조회 및 저장 완료");
     } else {
-      await dispatchGitHubWorkflow({ query, naverUrl, ridiUrl, munpiaUrl, downloadCover });
+      await dispatchGitHubWorkflow({ query, naverUrl, ridiUrl, kakaoUrl, downloadCover });
     }
   } catch (err) {
     setStatus(`오류: ${err.message}`, true);
@@ -773,7 +779,7 @@ function bindEvents() {
     $("queryInput").value = state.activeItem.title || "";
     $("naverUrlInput").value = ids.naver || "";
     $("ridiUrlInput").value = ids.ridi || "";
-    $("munpiaUrlInput").value = ids.munpia || "";
+    $("kakaoUrlInput").value = ids.kakao || "";
     doFetch();
   });
 

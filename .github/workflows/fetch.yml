@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       query:
-        description: "작품명 또는 플랫폼 URL (네이버 시리즈 / 리디북스 / 문피아)"
+        description: "작품명 또는 플랫폼 URL (네이버 시리즈 / 리디북스 / 카카오페이지)"
         required: true
         type: string
       naver_url:
@@ -15,8 +15,8 @@ on:
         description: "리디북스 URL 또는 b_id (선택, 교차검증 고정용)"
         required: false
         type: string
-      munpia_url:
-        description: "문피아 URL 또는 작품 ID (선택, 링크/표지 검증용)"
+      kakao_url:
+        description: "카카오페이지 URL 또는 seriesId (선택, 교차검증 고정용)"
         required: false
         type: string
       download_cover:
@@ -45,13 +45,13 @@ jobs:
           INPUT_QUERY: ${{ inputs.query }}
           INPUT_NAVER_URL: ${{ inputs.naver_url }}
           INPUT_RIDI_URL: ${{ inputs.ridi_url }}
-          INPUT_MUNPIA_URL: ${{ inputs.munpia_url }}
+          INPUT_KAKAO_URL: ${{ inputs.kakao_url }}
           INPUT_DOWNLOAD_COVER: ${{ inputs.download_cover }}
         run: |
           args=(--save --query "$INPUT_QUERY")
           if [ -n "$INPUT_NAVER_URL" ]; then args+=(--naver-url "$INPUT_NAVER_URL"); fi
           if [ -n "$INPUT_RIDI_URL" ]; then args+=(--ridi-url "$INPUT_RIDI_URL"); fi
-          if [ -n "$INPUT_MUNPIA_URL" ]; then args+=(--munpia-url "$INPUT_MUNPIA_URL"); fi
+          if [ -n "$INPUT_KAKAO_URL" ]; then args+=(--kakao-url "$INPUT_KAKAO_URL"); fi
           if [ "$INPUT_DOWNLOAD_COVER" = "true" ]; then args+=(--download-cover); fi
           node scripts/fetch-meta.mjs "${args[@]}"
 

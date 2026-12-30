@@ -70,7 +70,7 @@ const server = http.createServer(async (req, res) => {
         query: body.query || "",
         naverUrl: body.naverUrl || "",
         ridiUrl: body.ridiUrl || "",
-        munpiaUrl: body.munpiaUrl || "",
+        kakaoUrl: body.kakaoUrl || "",
         downloadCover: Boolean(body.downloadCover ?? true),
         save: Boolean(body.save ?? true),
       });

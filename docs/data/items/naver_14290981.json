@@ -1,11 +1,11 @@
 {
   "key": "naver_14290981",
-  "fetchedAt": "2026-12-30T01:50:53.660Z",
+  "fetchedAt": "2026-12-30T05:24:48.527Z",
   "query": "https://series.naver.com/novel/detail.series?productNo=14290981",
   "ids": {
     "naver": "14290981",
     "ridi": "",
-    "munpia": "464879"
+    "kakao": ""
   },
   "title": "아포칼립스를 왕복하는 상태창 각성자가 되었다",
   "ratingText": "네이버 시리즈 8.8/10",
@@ -14,17 +14,12 @@
   "author": "아르케",
   "genre": "판타지",
   "publisher": "문피아",
-  "platforms": "네이버 시리즈, 문피아",
+  "platforms": "네이버 시리즈",
   "platformLinks": [
     {
       "platform": "네이버 시리즈",
       "id": "14290981",
       "url": "https://series.naver.com/novel/detail.series?productNo=14290981"
-    },
-    {
-      "platform": "문피아",
-      "id": "464879",
-      "url": "https://www.munpia.com/novel/detail/464879"
     }
   ],
   "episodeCount": "294",
@@ -58,14 +53,6 @@
       "httpStatus": 200,
       "status": "verified",
       "note": "작품명(아포칼립스를 왕복하는 상태창 각성자가 되었다) · 작가(아르케) · 출판사(문피아)"
-    },
-    {
-      "platform": "문피아",
-      "id": "464879",
-      "url": "https://www.munpia.com/novel/detail/464879",
-      "httpStatus": 200,
-      "status": "spa_only",
-      "note": "HTTP 200 최종 URL 확인 (SPA 구조로 본문 메타데이터는 직접 파싱 불가)"
     }
   ],
   "duplicates": [
@@ -77,7 +64,8 @@
   ],
   "candidates": {
     "naver": [],
-    "ridi": []
+    "ridi": [],
+    "kakao": []
   },
   "rawSources": {
     "naver": {
@@ -111,16 +99,6 @@
       ]
     },
     "ridi": null,
-    "munpia": {
-      "platform": "munpia",
-      "platformName": "문피아",
-      "id": "464879",
-      "url": "https://www.munpia.com/novel/detail/464879",
-      "inputUrl": "https://novel.munpia.com/464879",
-      "httpStatus": 200,
-      "ok": true,
-      "spaOnly": true,
-      "error": ""
-    }
+    "kakao": null
   }
 }

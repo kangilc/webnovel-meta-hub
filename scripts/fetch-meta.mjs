@@ -14,6 +14,11 @@ export const HISTORY_PATH = path.join(DATA_DIR, "history.json");
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+const KAKAO_HEADERS = {
+  Origin: "https://page.kakao.com",
+  Referer: "https://page.kakao.com/",
+};
+
 function decodeEntities(str = "") {
   return String(str)
     .replace(/&nbsp;/gi, " ")
@@ -94,12 +99,14 @@ function extractRidiId(input = "") {
   return "";
 }
 
-function extractMunpiaId(input = "") {
+function extractKakaoId(input = "") {
   const s = String(input).trim();
   if (!s) return "";
-  const m = s.match(/munpia\.com\/(?:novel\/detail\/)?(\d+)/i);
+  const m = s.match(/page\.kakao\.com\/(?:content|home\?seriesId=)\/?(\d+)/i);
   if (m) return m[1];
-  if (/^\d{4,}$/.test(s)) return s;
+  const m2 = s.match(/seriesId=(\d+)/i);
+  if (m2) return m2[1];
+  if (/^\d{5,}$/.test(s)) return s;
   return "";
 }
 
@@ -107,7 +114,7 @@ function detectPlatformFromQuery(query = "") {
   const s = String(query).trim();
   if (/series\.naver\.com/i.test(s)) return { platform: "naver", id: extractNaverId(s) };
   if (/ridibooks\.com/i.test(s)) return { platform: "ridi", id: extractRidiId(s) };
-  if (/munpia\.com/i.test(s)) return { platform: "munpia", id: extractMunpiaId(s) };
+  if (/page\.kakao\.com/i.test(s)) return { platform: "kakao", id: extractKakaoId(s) };
   return { platform: "search", id: "" };
 }
 
@@ -121,6 +128,14 @@ function formatKoreanDate(str = "") {
   if (!d) return "";
   const [y, m, day] = d.split("-");
   return `${y}년 ${Number(m)}월 ${Number(day)}일`;
+}
+
+function formatNumberKo(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  if (num >= 100000000) return `${(num / 100000000).toFixed(1).replace(/\.0$/, "")}억`;
+  if (num >= 10000) return `${(num / 10000).toFixed(1).replace(/\.0$/, "")}만`;
+  return num.toLocaleString("ko-KR");
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
@@ -241,13 +256,6 @@ export async function fetchNaverDetail(productNo) {
     const infoBlock =
       (html.match(/<li class="info_lst">([\s\S]*?)<\/ul>/i) || [])[1] || "";
     if (infoBlock) {
-      const spans = [];
-      const re = /<(?:li|span|a)[^>]*>([^<]+)<\/(?:li|span|a)>/gi;
-      let sm;
-      while ((sm = re.exec(infoBlock)) !== null) {
-        const t = decodeEntities(sm[1]).trim();
-        if (t) spans.push(t);
-      }
       const cleanInfo = stripTags(infoBlock);
       if (/완결/.test(cleanInfo)) out.status = "완결";
       else if (/연재중/.test(cleanInfo)) out.status = "연재중";
@@ -273,16 +281,22 @@ export async function fetchNaverDetail(productNo) {
         }
       }
 
-      const authorMatch = infoBlock.match(/글\s*<[^>]+>([^<]+)</i) ||
-        cleanInfo.match(/글\s+([^\s]+(?:\s+[^\s]+)?)(?=\s+그림|\s+출판사|\s+전체|\s+\d+세|$)/);
+      const authorMatch =
+        infoBlock.match(/글\s*<[^>]+>([^<]+)</i) ||
+        cleanInfo.match(
+          /글\s+([^\s]+(?:\s+[^\s]+)?)(?=\s+그림|\s+출판사|\s+전체|\s+\d+세|$)/
+        );
       if (authorMatch) out.author = decodeEntities(authorMatch[1]).trim();
 
-      const pubMatch = infoBlock.match(/출판사\s*<\/span>\s*<[^>]+>([^<]+)</i) ||
+      const pubMatch =
+        infoBlock.match(/출판사\s*<\/span>\s*<[^>]+>([^<]+)</i) ||
         infoBlock.match(/출판사[^<]*<a[^>]*>([^<]+)</i) ||
         cleanInfo.match(/출판사\s+(.+?)(?=\s+전체|\s+\d+세|$)/);
       if (pubMatch) out.publisher = decodeEntities(pubMatch[1]).trim();
 
-      const ageMatch = cleanInfo.match(/(전체\s*이용가|15세\s*이용가|19세\s*이용가|12세\s*이용가|청소년\s*이용불가)/);
+      const ageMatch = cleanInfo.match(
+        /(전체\s*이용가|15세\s*이용가|19세\s*이용가|12세\s*이용가|청소년\s*이용불가)/
+      );
       if (ageMatch) out.ageRating = ageMatch[1].replace(/\s+/g, " ").trim();
     }
 
@@ -308,7 +322,9 @@ export async function fetchNaverDetail(productNo) {
         /<div class="_synopsis"[^>]*>([\s\S]*?)<span class="al_r">/i
       );
       if (synShortMatch) {
-        out.synopsis = stripTagsMultiline(synShortMatch[1]).replace(/\.\.\.\s*$/, "").trim();
+        out.synopsis = stripTagsMultiline(synShortMatch[1])
+          .replace(/\.\.\.\s*$/, "")
+          .trim();
       }
     }
 
@@ -319,7 +335,6 @@ export async function fetchNaverDetail(productNo) {
 
     if (out.genre) out.tags.push(out.genre);
 
-    // Fetch ASC & DESC episode JSON for exact dates and counts
     const [ascRes, descRes] = await Promise.all([
       fetchWithTimeout(
         `https://series.naver.com/novel/volumeList.series?productNo=${productNo}&sortOrder=ASC&page=1`
@@ -510,25 +525,158 @@ export async function fetchRidiDetail(bId, searchBook = null) {
   }
 }
 
-export async function verifyMunpiaUrl(munpiaId) {
-  const startUrl = `https://novel.munpia.com/${munpiaId}`;
+export async function searchKakao(query) {
+  const url = `https://bff-page.kakao.com/api/gateway/api/v2/search/series?keyword=${encodeURIComponent(
+    query
+  )}&category_uid=11&size=15`;
+  const res = await fetchWithTimeout(url, { headers: KAKAO_HEADERS });
+  if (!res.ok) return { url, status: res.status, candidates: [] };
+  const data = await res.json();
+  const list = Array.isArray(data?.result?.list) ? data.result.list : [];
+  const candidates = list
+    .filter((x) => x.series_id)
+    .map((x) => ({
+      platform: "kakao",
+      id: String(x.series_id),
+      url: `https://page.kakao.com/content/${x.series_id}`,
+      title: String(x.title || "").trim(),
+      author: String(x.authors || "").trim(),
+      publisher: "",
+      score: "",
+      episodeInfo:
+        x.on_issue === "N" ? "완결" : x.on_issue === "Y" ? "연재중" : "",
+      lastDate: dateOnly(x.last_slide_added_dt || ""),
+      desc: "",
+      coverUrl: x.thumbnail
+        ? `https://page-images.kakaoentcdn.com/download/resource?kid=${x.thumbnail}&filename=o1`
+        : "",
+    }));
+  return { url, status: res.status, candidates };
+}
+
+export async function fetchKakaoDetail(seriesId) {
+  const url = `https://page.kakao.com/content/${seriesId}`;
   const out = {
-    platform: "munpia",
-    platformName: "문피아",
-    id: String(munpiaId),
-    url: `https://www.munpia.com/novel/detail/${munpiaId}`,
-    inputUrl: startUrl,
+    platform: "kakao",
+    platformName: "카카오페이지",
+    id: String(seriesId),
+    url,
     httpStatus: 0,
     ok: false,
-    spaOnly: true,
+    authRequired: false,
     error: "",
+    title: "",
+    author: "",
+    publisher: "",
+    genre: "",
+    status: "",
+    ageRating: "",
+    score: "",
+    scoreScale: 10,
+    viewCount: "",
+    ratingCount: "",
+    commentCount: "",
+    totalEpisodes: "",
+    freeEpisodes: "",
+    firstEpisodeDate: "",
+    lastEpisodeDate: "",
+    synopsis: "",
+    coverUrl: "",
+    tags: [],
   };
+
   try {
-    const res = await fetchWithTimeout(startUrl, { redirect: "follow" });
-    out.httpStatus = res.status;
-    if (res.url) out.url = res.url;
-    out.ok = res.ok;
-    if (!res.ok) out.error = `HTTP ${res.status}`;
+    const [ovRes, abRes] = await Promise.all([
+      fetchWithTimeout(
+        `https://bff-page.kakao.com/api/gateway/api/v1/content/overview?series_id=${seriesId}`,
+        { headers: KAKAO_HEADERS }
+      ),
+      fetchWithTimeout(
+        `https://bff-page.kakao.com/api/gateway/api/v1/content/about?series_id=${seriesId}`,
+        { headers: KAKAO_HEADERS }
+      ).catch(() => null),
+    ]);
+
+    out.httpStatus = ovRes.status;
+    if (ovRes.status === 401 || ovRes.status === 403) {
+      out.authRequired = true;
+      out.error = "로그인 또는 성인인증 필요 (비로그인 조회 제한)";
+      return out;
+    }
+    if (!ovRes.ok) {
+      out.error = `HTTP ${ovRes.status}`;
+      return out;
+    }
+
+    const ovJson = await ovRes.json();
+    const content = ovJson?.result?.content;
+    if (!content) {
+      if (ovJson?.result_code === -101 || /인증|로그인/.test(ovJson?.message || "")) {
+        out.authRequired = true;
+        out.error = "로그인 또는 성인인증 필요 (비로그인 조회 제한)";
+      } else {
+        out.error = ovJson?.message || "작품 정보 없음";
+      }
+      return out;
+    }
+
+    out.title = String(content.title || "").trim();
+    out.author = String(content.authors || "").trim();
+    out.genre = [content.category, content.sub_category]
+      .filter(Boolean)
+      .map((s) => String(s).trim())
+      .join(" > ");
+    out.status =
+      content.on_issue === "N" ? "완결" : content.on_issue === "Y" ? "연재중" : "";
+    if (content.age_grade === 19) out.ageRating = "19세 이용가";
+    else if (content.age_grade === 15) out.ageRating = "15세 이용가";
+    else if (content.age_grade === 12) out.ageRating = "12세 이용가";
+    else if (content.age_grade === 0) out.ageRating = "전체 이용가";
+
+    if (content.on_sale_count != null) out.totalEpisodes = String(content.on_sale_count);
+    if (content.free_slide_count != null) out.freeEpisodes = String(content.free_slide_count);
+    if (content.start_sale_dt) out.firstEpisodeDate = dateOnly(content.start_sale_dt);
+    if (content.last_slide_added_dt) out.lastEpisodeDate = dateOnly(content.last_slide_added_dt);
+    if (content.description) {
+      out.synopsis = String(content.description)
+        .replace(/\r/g, "")
+        .split("\n")
+        .map((l) => l.trim())
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+    }
+    if (content.thumbnail) {
+      out.coverUrl = `https://page-images.kakaoentcdn.com/download/resource?kid=${content.thumbnail}&filename=o1`;
+    }
+
+    const sp = content.service_property || {};
+    if (sp.view_count > 0) out.viewCount = formatNumberKo(sp.view_count);
+    if (sp.rating_count > 0 && sp.rating_sum >= 0) {
+      out.ratingCount = String(sp.rating_count);
+      out.score = (sp.rating_sum / sp.rating_count).toFixed(1);
+    }
+    if (sp.comment_count != null) out.commentCount = String(sp.comment_count);
+
+    if (abRes && abRes.ok) {
+      const abJson = await abRes.json();
+      const resData = abJson?.result || {};
+      if (resData.detail?.publisher_name) {
+        out.publisher = String(resData.detail.publisher_name).trim();
+      }
+      if (Array.isArray(resData.theme_keyword_list)) {
+        out.tags = resData.theme_keyword_list
+          .map((t) => String(t?.title || "").trim())
+          .filter(Boolean);
+      }
+      if (content.sub_category && !out.tags.includes(content.sub_category)) {
+        out.tags.unshift(String(content.sub_category).trim());
+      }
+    } else if (content.sub_category) {
+      out.tags = [String(content.sub_category).trim()];
+    }
+
+    out.ok = Boolean(out.title);
     return out;
   } catch (err) {
     out.error = err?.message || String(err);
@@ -539,9 +687,7 @@ export async function verifyMunpiaUrl(munpiaId) {
 function pickExactCandidate(candidates, query) {
   const nq = normalizeText(query);
   if (!nq || candidates.length === 0) return null;
-  const exact = candidates.find((c) => normalizeText(c.title) === nq);
-  if (exact) return exact;
-  return null;
+  return candidates.find((c) => normalizeText(c.title) === nq) || null;
 }
 
 function detectImageExt(contentType = "", buf = Buffer.alloc(0)) {
@@ -609,8 +755,8 @@ export function loadHistory() {
 
 export function makeItemKey(record) {
   if (record.ids?.naver) return `naver_${record.ids.naver}`;
+  if (record.ids?.kakao) return `kakao_${record.ids.kakao}`;
   if (record.ids?.ridi) return `ridi_${record.ids.ridi}`;
-  if (record.ids?.munpia) return `munpia_${record.ids.munpia}`;
   const hash = crypto
     .createHash("sha1")
     .update(record.title || record.query || String(Date.now()))
@@ -628,9 +774,8 @@ export function checkDuplicate(record, history) {
     }
     const sameNaver = record.ids?.naver && h.ids?.naver && record.ids.naver === h.ids.naver;
     const sameRidi = record.ids?.ridi && h.ids?.ridi && record.ids.ridi === h.ids.ridi;
-    const sameMunpia =
-      record.ids?.munpia && h.ids?.munpia && record.ids.munpia === h.ids.munpia;
-    if (sameNaver || sameRidi || sameMunpia) {
+    const sameKakao = record.ids?.kakao && h.ids?.kakao && record.ids.kakao === h.ids.kakao;
+    if (sameNaver || sameRidi || sameKakao) {
       matches.push({ key: h.key, title: h.title, reason: "동일 플랫폼 작품 ID" });
     } else if (
       record.title &&
@@ -643,13 +788,22 @@ export function checkDuplicate(record, history) {
   return matches;
 }
 
-function buildRecord({ query, naver, ridi, munpia, candidates }) {
-  const primary = naver?.ok ? naver : ridi?.ok ? ridi : null;
+function buildRecord({ query, naver, ridi, kakao, candidates }) {
+  const primary = naver?.ok ? naver : kakao?.ok ? kakao : ridi?.ok ? ridi : null;
   const title = primary?.title || "";
-  const author = primary?.author || (ridi?.ok ? ridi.author : "") || "";
-  const publisher = primary?.publisher || (ridi?.ok ? ridi.publisher : "") || "";
+  const author =
+    primary?.author ||
+    (kakao?.ok ? kakao.author : "") ||
+    (ridi?.ok ? ridi.author : "") ||
+    "";
+  const publisher =
+    primary?.publisher ||
+    (kakao?.ok ? kakao.publisher : "") ||
+    (ridi?.ok ? ridi.publisher : "") ||
+    "";
   const genre =
     (naver?.ok && naver.genre) ||
+    (kakao?.ok && kakao.genre) ||
     (ridi?.ok && ridi.genre) ||
     "";
 
@@ -681,15 +835,15 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     let note = ridi.ok
       ? `작품명(${ridi.title}) · 작가(${ridi.author || "빈값"}) · 출판사(${ridi.publisher || "빈값"})`
       : ridi.error || "조회 실패";
-    if (ridi.ok && naver?.ok) {
-      const sameTitle = normalizeText(ridi.title) === normalizeText(naver.title);
+    if (ridi.ok && primary && primary.platform !== "ridi") {
+      const sameTitle = normalizeText(ridi.title) === normalizeText(primary.title);
       const sameAuthor =
         !ridi.author ||
-        !naver.author ||
-        normalizeText(ridi.author) === normalizeText(naver.author);
+        !primary.author ||
+        normalizeText(ridi.author) === normalizeText(primary.author);
       if (!sameTitle || !sameAuthor) {
         status = "mismatch";
-        note = `네이버 시리즈와 불일치 의심 (${ridi.title} / ${ridi.author})`;
+        note = `${primary.platformName}와 불일치 의심 (${ridi.title} / ${ridi.author})`;
       }
     }
     if (ridi.ok) {
@@ -707,20 +861,34 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     });
   }
 
-  if (munpia) {
-    if (munpia.ok) {
-      platforms.push("문피아");
-      platformLinks.push({ platform: "문피아", id: munpia.id, url: munpia.url });
+  if (kakao) {
+    let status = kakao.ok ? "verified" : kakao.authRequired ? "auth_required" : "error";
+    let note = kakao.ok
+      ? `작품명(${kakao.title}) · 작가(${kakao.author || "빈값"}) · 출판사(${kakao.publisher || "빈값"})`
+      : kakao.error || "조회 실패";
+    if (kakao.ok && naver?.ok) {
+      const sameTitle = normalizeText(kakao.title) === normalizeText(naver.title);
+      const sameAuthor =
+        !kakao.author ||
+        !naver.author ||
+        normalizeText(kakao.author) === normalizeText(naver.author);
+      if (!sameTitle || !sameAuthor) {
+        status = "mismatch";
+        note = `네이버 시리즈와 불일치 의심 (${kakao.title} / ${kakao.author})`;
+      }
+    }
+    if (kakao.ok) {
+      platforms.push("카카오페이지");
+      platformLinks.push({ platform: "카카오페이지", id: kakao.id, url: kakao.url });
+      if (kakao.coverUrl) coverUrls.push({ platform: "카카오페이지", url: kakao.coverUrl });
     }
     verification.push({
-      platform: "문피아",
-      id: munpia.id,
-      url: munpia.url,
-      httpStatus: munpia.httpStatus,
-      status: munpia.ok ? "spa_only" : "error",
-      note: munpia.ok
-        ? "HTTP 200 최종 URL 확인 (SPA 구조로 본문 메타데이터는 직접 파싱 불가)"
-        : munpia.error || "조회 실패",
+      platform: "카카오페이지",
+      id: kakao.id,
+      url: kakao.url,
+      httpStatus: kakao.httpStatus,
+      status,
+      note,
     });
   }
 
@@ -728,31 +896,52 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
   if (naver?.ok && naver.score) {
     ratingParts.push(`네이버 시리즈 ${naver.score}/10`);
   }
+  if (kakao?.ok && kakao.score) {
+    ratingParts.push(
+      `카카오페이지 ${kakao.score}/10${
+        kakao.ratingCount ? ` (${Number(kakao.ratingCount).toLocaleString("ko-KR")}명)` : ""
+      }`
+    );
+  }
   if (ridi?.ok && ridi.score) {
     ratingParts.push(
       `리디북스 ${ridi.score}/5${ridi.ratingCount ? ` (${ridi.ratingCount}명)` : ""}`
     );
   }
 
-  // Calibre rating uses 0..10 integer scale (half-stars = 1..10)
   let calibreRating = "";
   if (naver?.ok && naver.score && !Number.isNaN(Number(naver.score))) {
     calibreRating = String(Math.min(10, Math.max(0, Math.round(Number(naver.score)))));
+  } else if (kakao?.ok && kakao.score && !Number.isNaN(Number(kakao.score))) {
+    calibreRating = String(Math.min(10, Math.max(0, Math.round(Number(kakao.score)))));
   } else if (ridi?.ok && ridi.score && !Number.isNaN(Number(ridi.score))) {
     calibreRating = String(Math.min(10, Math.max(0, Math.round(Number(ridi.score) * 2))));
   }
 
   const epNum =
-    (naver?.ok && naver.totalEpisodes) || (ridi?.ok && ridi.totalEpisodes) || "";
-  const epStatus = (naver?.ok && naver.status) || (ridi?.ok && ridi.status) || "";
+    (naver?.ok && naver.totalEpisodes) ||
+    (kakao?.ok && kakao.totalEpisodes) ||
+    (ridi?.ok && ridi.totalEpisodes) ||
+    "";
+  const epStatus =
+    (naver?.ok && naver.status) ||
+    (kakao?.ok && kakao.status) ||
+    (ridi?.ok && ridi.status) ||
+    "";
   const episodeDisplay = epNum
     ? epStatus === "완결"
       ? `${epNum}完`
-      : `${epNum}화 (${epStatus || "미확인"})`
+      : `${epNum}화${epStatus ? ` (${epStatus})` : ""}`
     : "";
 
-  const startDate = (naver?.ok && naver.firstEpisodeDate) || "";
-  const endDate = (naver?.ok && naver.lastEpisodeDate) || "";
+  const startDate =
+    (naver?.ok && naver.firstEpisodeDate) ||
+    (kakao?.ok && kakao.firstEpisodeDate) ||
+    "";
+  const endDate =
+    (naver?.ok && naver.lastEpisodeDate) ||
+    (kakao?.ok && kakao.lastEpisodeDate) ||
+    "";
   const serialPeriod =
     startDate && endDate
       ? `${formatKoreanDate(startDate)} ~ ${formatKoreanDate(endDate)}`
@@ -763,10 +952,14 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
   const publishDate =
     (ridi?.ok && ridi.publishDate) ||
     (naver?.ok && naver.firstEpisodeDate) ||
+    (kakao?.ok && kakao.firstEpisodeDate) ||
     "";
 
   const ageRating =
-    (naver?.ok && naver.ageRating) || (ridi?.ok && ridi.ageRating) || "";
+    (naver?.ok && naver.ageRating) ||
+    (kakao?.ok && kakao.ageRating) ||
+    (ridi?.ok && ridi.ageRating) ||
+    "";
 
   const evaluationParts = [];
   if (naver?.ok) {
@@ -775,6 +968,14 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     if (naver.downloadCount) bits.push(`열람/다운로드 ${naver.downloadCount}`);
     if (naver.commentCount) bits.push(`댓글 ${naver.commentCount}개`);
     if (bits.length) evaluationParts.push(`네이버 시리즈: ${bits.join(", ")}`);
+  }
+  if (kakao?.ok) {
+    const bits = [];
+    if (kakao.score) bits.push(`평점 ${kakao.score}`);
+    if (kakao.viewCount) bits.push(`조회수 ${kakao.viewCount}`);
+    if (kakao.commentCount)
+      bits.push(`댓글 ${Number(kakao.commentCount).toLocaleString("ko-KR")}개`);
+    if (bits.length) evaluationParts.push(`카카오페이지: ${bits.join(", ")}`);
   }
   if (ridi?.ok) {
     const bits = [];
@@ -785,7 +986,11 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
   }
 
   const tagSet = new Set();
-  for (const t of [...(naver?.tags || []), ...(ridi?.tags || [])]) {
+  for (const t of [
+    ...(naver?.tags || []),
+    ...(kakao?.tags || []),
+    ...(ridi?.tags || []),
+  ]) {
     const clean = String(t).replace(/^#+/, "").trim();
     if (clean) tagSet.add(clean);
   }
@@ -793,7 +998,7 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
   const ids = {
     naver: naver?.ok ? naver.id : "",
     ridi: ridi?.ok ? ridi.id : "",
-    munpia: munpia?.ok ? munpia.id : "",
+    kakao: kakao?.ok ? kakao.id : "",
   };
 
   const record = {
@@ -803,7 +1008,10 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     ids,
     title,
     ratingText: ratingParts.join(" / "),
-    ratingRaw: naver?.score || (ridi?.score ? String(Number(ridi.score) * 2) : ""),
+    ratingRaw:
+      naver?.score ||
+      kakao?.score ||
+      (ridi?.score ? String(Number(ridi.score) * 2) : ""),
     calibreRating,
     author,
     genre,
@@ -813,14 +1021,21 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     episodeCount: epNum,
     episodeStatus: epStatus,
     episodeDisplay,
-    freeEpisodes: (naver?.ok && naver.freeEpisodes) || "",
+    freeEpisodes:
+      (naver?.ok && naver.freeEpisodes) ||
+      (kakao?.ok && kakao.freeEpisodes) ||
+      "",
     serialStartDate: startDate,
     serialEndDate: endDate,
     serialPeriod,
     publishDate,
     ageRating,
     evaluation: evaluationParts.join(" | "),
-    synopsis: (naver?.ok && naver.synopsis) || (ridi?.ok && ridi.synopsis) || "",
+    synopsis:
+      (naver?.ok && naver.synopsis) ||
+      (kakao?.ok && kakao.synopsis) ||
+      (ridi?.ok && ridi.synopsis) ||
+      "",
     characters: "",
     critique: "",
     coverUrls,
@@ -828,11 +1043,11 @@ function buildRecord({ query, naver, ridi, munpia, candidates }) {
     tags: [...tagSet],
     verification,
     duplicates: [],
-    candidates: candidates || { naver: [], ridi: [] },
+    candidates: candidates || { naver: [], ridi: [], kakao: [] },
     rawSources: {
       naver: naver || null,
       ridi: ridi || null,
-      munpia: munpia || null,
+      kakao: kakao || null,
     },
   };
 
@@ -844,76 +1059,110 @@ export async function runFetch({
   query = "",
   naverUrl = "",
   ridiUrl = "",
-  munpiaUrl = "",
+  kakaoUrl = "",
   downloadCover = false,
   save = false,
 }) {
   const detected = detectPlatformFromQuery(query);
   let naverId = extractNaverId(naverUrl) || (detected.platform === "naver" ? detected.id : "");
   let ridiId = extractRidiId(ridiUrl) || (detected.platform === "ridi" ? detected.id : "");
-  let munpiaId = extractMunpiaId(munpiaUrl) || (detected.platform === "munpia" ? detected.id : "");
+  let kakaoId = extractKakaoId(kakaoUrl) || (detected.platform === "kakao" ? detected.id : "");
 
-  const candidates = { naver: [], ridi: [] };
-  let matchedRidiSearchBook = null;
+  const candidates = { naver: [], ridi: [], kakao: [] };
 
-  if (!naverId && !ridiId && !munpiaId && query.trim()) {
-    const [ns, rs] = await Promise.all([
-      searchNaver(query.trim()).catch(() => ({ candidates: [] })),
-      searchRidi(query.trim()).catch(() => ({ candidates: [] })),
+  if (!naverId && !ridiId && !kakaoId && query.trim()) {
+    const q = query.trim();
+    const [ns, rs, ks] = await Promise.all([
+      searchNaver(q).catch(() => ({ candidates: [] })),
+      searchRidi(q).catch(() => ({ candidates: [] })),
+      searchKakao(q).catch(() => ({ candidates: [] })),
     ]);
     candidates.naver = ns.candidates || [];
     candidates.ridi = rs.candidates || [];
+    candidates.kakao = ks.candidates || [];
 
-    const exactNaver = pickExactCandidate(candidates.naver, query.trim());
-    const exactRidi = pickExactCandidate(candidates.ridi, query.trim());
+    const exactNaver = pickExactCandidate(candidates.naver, q);
+    const exactRidi = pickExactCandidate(candidates.ridi, q);
+    const exactKakao = pickExactCandidate(candidates.kakao, q);
     if (exactNaver) naverId = exactNaver.id;
     if (exactRidi) ridiId = exactRidi.id;
+    if (exactKakao) kakaoId = exactKakao.id;
   }
 
   const tasks = [];
   let naver = null;
   let ridi = null;
-  let munpia = null;
+  let kakao = null;
 
   if (naverId) {
-    tasks.push(
-      fetchNaverDetail(naverId).then((r) => {
-        naver = r;
-      })
-    );
+    tasks.push(fetchNaverDetail(naverId).then((r) => (naver = r)));
   }
   if (ridiId) {
-    tasks.push(
-      fetchRidiDetail(ridiId, matchedRidiSearchBook).then((r) => {
-        ridi = r;
-      })
-    );
+    tasks.push(fetchRidiDetail(ridiId).then((r) => (ridi = r)));
   }
-  if (munpiaId) {
-    tasks.push(
-      verifyMunpiaUrl(munpiaId).then((r) => {
-        munpia = r;
-      })
-    );
+  if (kakaoId) {
+    tasks.push(fetchKakaoDetail(kakaoId).then((r) => (kakao = r)));
   }
   await Promise.all(tasks);
 
-  // If we fetched Naver by URL/ID and didn't specify Ridi URL, try exact-title match on Ridi
-  if (naver?.ok && !ridiId && !ridiUrl) {
-    const rs = await searchRidi(naver.title).catch(() => ({ candidates: [] }));
-    candidates.ridi = rs.candidates || [];
-    const exactRidi = candidates.ridi.find(
-      (c) =>
-        normalizeText(c.title) === normalizeText(naver.title) &&
-        (!naver.author || !c.author || normalizeText(c.author) === normalizeText(naver.author))
-    );
-    if (exactRidi) {
-      ridi = await fetchRidiDetail(exactRidi.id);
+  const anchor = naver?.ok ? naver : kakao?.ok ? kakao : ridi?.ok ? ridi : null;
+  if (anchor) {
+    const crossTasks = [];
+    if (!naver && !naverId && !naverUrl) {
+      crossTasks.push(
+        searchNaver(anchor.title)
+          .then(async (ns) => {
+            candidates.naver = ns.candidates || [];
+            const match = candidates.naver.find(
+              (c) =>
+                normalizeText(c.title) === normalizeText(anchor.title) &&
+                (!anchor.author ||
+                  !c.author ||
+                  normalizeText(c.author) === normalizeText(anchor.author))
+            );
+            if (match) naver = await fetchNaverDetail(match.id);
+          })
+          .catch(() => {})
+      );
     }
+    if (!ridi && !ridiId && !ridiUrl) {
+      crossTasks.push(
+        searchRidi(anchor.title)
+          .then(async (rs) => {
+            candidates.ridi = rs.candidates || [];
+            const match = candidates.ridi.find(
+              (c) =>
+                normalizeText(c.title) === normalizeText(anchor.title) &&
+                (!anchor.author ||
+                  !c.author ||
+                  normalizeText(c.author) === normalizeText(anchor.author))
+            );
+            if (match) ridi = await fetchRidiDetail(match.id);
+          })
+          .catch(() => {})
+      );
+    }
+    if (!kakao && !kakaoId && !kakaoUrl) {
+      crossTasks.push(
+        searchKakao(anchor.title)
+          .then(async (ks) => {
+            candidates.kakao = ks.candidates || [];
+            const match = candidates.kakao.find(
+              (c) =>
+                normalizeText(c.title) === normalizeText(anchor.title) &&
+                (!anchor.author ||
+                  !c.author ||
+                  normalizeText(c.author) === normalizeText(anchor.author))
+            );
+            if (match) kakao = await fetchKakaoDetail(match.id);
+          })
+          .catch(() => {})
+      );
+    }
+    if (crossTasks.length) await Promise.all(crossTasks);
   }
 
-  const record = buildRecord({ query, naver, ridi, munpia, candidates });
-
+  const record = buildRecord({ query, naver, ridi, kakao, candidates });
   const history = loadHistory();
   record.duplicates = checkDuplicate(record, history);
 
@@ -930,7 +1179,6 @@ export async function runFetch({
       "utf8"
     );
 
-    // Keep summary entry in history.json (avoid bloating history with rawSources)
     const existing = history.find((h) => h.key === record.key);
     const summary = {
       key: record.key,
@@ -961,14 +1209,16 @@ export async function runFetch({
 }
 
 export async function runSearchOnly(query) {
-  const [ns, rs] = await Promise.all([
+  const [ns, rs, ks] = await Promise.all([
     searchNaver(query).catch(() => ({ candidates: [] })),
     searchRidi(query).catch(() => ({ candidates: [] })),
+    searchKakao(query).catch(() => ({ candidates: [] })),
   ]);
   return {
     query,
     naver: ns.candidates || [],
     ridi: rs.candidates || [],
+    kakao: ks.candidates || [],
   };
 }
 
@@ -977,7 +1227,7 @@ function parseCliArgs(argv) {
     query: "",
     naverUrl: "",
     ridiUrl: "",
-    munpiaUrl: "",
+    kakaoUrl: "",
     downloadCover: false,
     save: false,
     searchOnly: false,
@@ -987,7 +1237,7 @@ function parseCliArgs(argv) {
     if (k === "--query") args.query = argv[++i] || "";
     else if (k === "--naver-url") args.naverUrl = argv[++i] || "";
     else if (k === "--ridi-url") args.ridiUrl = argv[++i] || "";
-    else if (k === "--munpia-url") args.munpiaUrl = argv[++i] || "";
+    else if (k === "--kakao-url") args.kakaoUrl = argv[++i] || "";
     else if (k === "--download-cover") args.downloadCover = true;
     else if (k === "--save") args.save = true;
     else if (k === "--search-only") args.searchOnly = true;
@@ -997,8 +1247,10 @@ function parseCliArgs(argv) {
 
 if (path.resolve(process.argv[1] || "") === __filename) {
   const args = parseCliArgs(process.argv);
-  if (!args.query && !args.naverUrl && !args.ridiUrl && !args.munpiaUrl) {
-    console.error("Usage: node scripts/fetch-meta.mjs --query <title or url> [--naver-url ...] [--ridi-url ...] [--munpia-url ...] [--save] [--download-cover] [--search-only]");
+  if (!args.query && !args.naverUrl && !args.ridiUrl && !args.kakaoUrl) {
+    console.error(
+      "Usage: node scripts/fetch-meta.mjs --query <title or url> [--naver-url ...] [--ridi-url ...] [--kakao-url ...] [--save] [--download-cover] [--search-only]"
+    );
     process.exit(1);
   }
   const result = args.searchOnly

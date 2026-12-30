@@ -7,7 +7,7 @@
 1. **실제 페이지 직접 파싱 (환각 ID 차단)**
    - **네이버 시리즈 (`series.naver.com`)**: 검색, 상세 HTML, `volumeList.series` JSON 직접 조회 (`productNo`, 제목, 작가, 출판사, 장르, 평점, 열람수, 댓글 수, 이용 등급, 연재상태, 총 화수, 무료 화수, 1화·최신화 정확한 날짜, 줄거리 원문, 표지 원본 URL)
    - **리디북스 (`ridibooks.com`)**: `search-api.ridibooks.com` + 상세 페이지 조회 (`b_id`, 제목, 작가, 출판사, 장르, 평점, 평가수, 리뷰수, 권/화수, 완결 여부, 이용 등급, 출판일, 태그, 줄거리, 표지 URL)
-   - **문피아 (`munpia.com`)**: SPA 구조상 HTTP 리다이렉트 및 URL 유효성만 검증 (본문 추측 없음)
+   - **카카오페이지 (`page.kakao.com`)**: `bff-page.kakao.com` 공개 게이트웨이 조회 (`seriesId`, 제목, 작가, 출판사, 장르, 평점, 평가수, 조회수, 댓글 수, 이용 등급, 완결 여부, 총 화수, 무료 화수, 연재 시작·최종일, 키워드 태그, 줄거리, 표지 URL). 비로그인 조회 제한(로그인/성인인증 필요) 응답 시 추측하지 않고 `로그인/성인인증 필요` 배지 및 빈값으로 처리.
    - 교차 검증(제목·작가·출판사 일치 여부) 및 이전 검색 기록과의 ID 중복 자동 경고
    - 확인되지 않는 값은 **빈값(`""`)**으로 처리
 
@@ -55,5 +55,5 @@ node scripts/local-server.mjs
 ## CLI 직접 실행 예시
 
 ```bash
-node scripts/fetch-meta.mjs --query "https://series.naver.com/novel/detail.series?productNo=14290981" --munpia-url "464879" --save --download-cover
+node scripts/fetch-meta.mjs --query "https://page.kakao.com/content/48787313" --save --download-cover
 ```
