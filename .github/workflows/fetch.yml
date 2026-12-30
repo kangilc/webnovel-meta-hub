@@ -1,0 +1,68 @@
+name: Fetch Webnovel Metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: "작품명 또는 플랫폼 URL (네이버 시리즈 / 리디북스 / 문피아)"
+        required: true
+        type: string
+      naver_url:
+        description: "네이버 시리즈 URL 또는 productNo (선택, 교차검증 고정용)"
+        required: false
+        type: string
+      ridi_url:
+        description: "리디북스 URL 또는 b_id (선택, 교차검증 고정용)"
+        required: false
+        type: string
+      munpia_url:
+        description: "문피아 URL 또는 작품 ID (선택, 링크/표지 검증용)"
+        required: false
+        type: string
+      download_cover:
+        description: "표지 이미지를 저장소(docs/data/covers)에 저장"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch and verify metadata
+        env:
+          INPUT_QUERY: ${{ inputs.query }}
+          INPUT_NAVER_URL: ${{ inputs.naver_url }}
+          INPUT_RIDI_URL: ${{ inputs.ridi_url }}
+          INPUT_MUNPIA_URL: ${{ inputs.munpia_url }}
+          INPUT_DOWNLOAD_COVER: ${{ inputs.download_cover }}
+        run: |
+          args=(--save --query "$INPUT_QUERY")
+          if [ -n "$INPUT_NAVER_URL" ]; then args+=(--naver-url "$INPUT_NAVER_URL"); fi
+          if [ -n "$INPUT_RIDI_URL" ]; then args+=(--ridi-url "$INPUT_RIDI_URL"); fi
+          if [ -n "$INPUT_MUNPIA_URL" ]; then args+=(--munpia-url "$INPUT_MUNPIA_URL"); fi
+          if [ "$INPUT_DOWNLOAD_COVER" = "true" ]; then args+=(--download-cover); fi
+          node scripts/fetch-meta.mjs "${args[@]}"
+
+      - name: Commit updated history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore(data): update metadata history"
+            git push
+          fi
