@@ -52,7 +52,47 @@
 
 ---
 
-## 3. 지원 플랫폼 및 교차 검증 규칙
+## 3. 기술 스택 및 구현 기반
+
+외부 빌드 도구나 유료 서버 없이 **오래 유지보수하기 쉽도록 최소 의존성(npm 패키지 0개)**으로 구성했습니다.
+
+### 백엔드 / 수집 스크립트 (`scripts/`)
+- **Node.js 18+ (Actions: Node 22)** — 별도 `package.json`·`node_modules` 없이 내장 API만으로 동작합니다.
+  - `fetch` + `AbortController`: 외부 플랫폼 HTTP 요청 및 타임아웃(15초) 제어
+  - `node:http`: `local-server.mjs` 정적 파일 서빙 + `/api/*` 로컬 프록시 서버
+  - `node:fs`, `node:path`: JSON 기록 및 표지 이미지 파일 읽기·쓰기
+  - `node:crypto`: 플랫폼 ID가 없을 때 사용하는 SHA-1 기반 고유 키 생성
+- **`.mjs` 확장자 (ES Modules JavaScript)**: 설정 파일(`package.json`의 `"type": "module"`) 없이도 파일명만으로 최신 모듈 문법(`import` / `export`, 최상위 `await`)을 쓰기 위해 사용했습니다. (`.js`는 기본/설정 의존, `.cjs`는 구형 `require` 전용)
+
+### 프론트엔드 (`docs/`)
+- **Vanilla HTML5 / CSS3 / JavaScript (ES Modules)**: React·Next.js 등 프레임워크와 빌드 단계(Webpack/Vite)를 두지 않아, 파일 수정 후 `git push`만으로 즉시 배포됩니다.
+- **Web API**:
+  - `localStorage`: GitHub 토큰, 편집/보강 내용, 복원된 로컬 기록 저장
+  - `Clipboard API`: 1~17번 고정 서식 및 `calibredb` 명령어 원클릭 복사
+  - `Blob` / `URL.createObjectURL`: `metadata.opf`, `calibre_import.csv`, 백업 JSON, 저장된 표지 다운로드
+  - `File.text()`: JSON 백업 복원
+
+### 인프라 / CI·CD / 저장소
+- **GitHub Pages** (`actions/configure-pages@v5`, `actions/upload-pages-artifact@v3`, `actions/deploy-pages@v4`): `./docs` 폴더를 정적 웹으로 무료 호스팅 및 자동 배포
+- **GitHub Actions** (`workflow_dispatch`, `actions/checkout@v4`, `actions/setup-node@v4`): 서버리스 백엔드 대신 원격에서 파서를 실행하는 러너 역할
+- **GitHub REST API (`v2022-11-28`)**: 웹 UI에서 Fine-grained PAT로 `fetch.yml` 실행 요청(`dispatches`) 및 실행 상태 폴링(`runs`)
+- **파일 기반 DB**: 별도 DB(SQLite/Postgres 등) 없이 `docs/data/history.json`, `docs/data/items/<key>.json`, `docs/data/covers/`를 Git 커밋으로 버전 관리하고 PC·모바일 간 동기화
+
+### 데이터 파싱 · 검증 기법
+- **네이버 시리즈**: 검색/상세 HTML 정규식 파싱 + HTML 엔티티 디코딩 + `volumeList.series` JSON API(ASC/DESC 1페이지 조회로 1화·최신화 날짜, 무료 화수 확보)
+- **카카오페이지**: `bff-page.kakao.com` 공개 게이트웨이 JSON API(`v2/search/series`, `v1/content/overview`, `v1/content/about`) 호출 시 `Origin`/`Referer` 헤더 지정 + `page-images.kakaoentcdn.com` 표지 CDN 조회
+- **리디북스**: `search-api.ridibooks.com` JSON API + 상세 HTML 메타 태그(`og:title`, `og:image`, `pubdate`) 병행 파싱 (숫자 `b_id` 직접 검색이 안 되는 API 특성을 고려해 상세 HTML의 `og:title` 확보 후 재검색)
+- **교차 검증 · 중복 감지**: 공백/특수문자 제거 정규화 비교로 제목·작가 일치 여부 확인 및 `history.json` 내 동일 ID/제목 탐지
+- **표지 확장자 판별**: HTTP `Content-Type` 헤더와 파일 매직 바이트(JPEG/PNG/WEBP 시그니처) 동시 검사
+
+### 출력 / Calibre 표준 포맷
+- **OPF 2.0 XML (`application/oebps-package+xml`)**: Dublin Core(`dc:title`, `dc:creator`, `dc:publisher`, `dc:date`, `dc:language`, `dc:description`, `dc:subject`, `dc:identifier`) + `calibre:rating`(0~10 정수) 표준 태그만 생성 (`calibre:user_metadata` 미사용, XML 특수문자 이스케이프 적용)
+- **CSV (UTF-8 BOM `\uFEFF` + RFC 4180 이스케이프)**: Excel/Calibre 한글 깨짐 및 콤마/줄바꿈 깨짐 방지
+- **Calibre CLI (`calibredb set_metadata`)**: 생성된 `.opf`와 표지 이미지를 라이브러리 책 ID에 직접 반영
+
+---
+
+## 4. 지원 플랫폼 및 교차 검증 규칙
 
 | 플랫폼 | 조회 방식 | 비로그인 조회 가능 범위 |
 | --- | --- | --- |
@@ -67,7 +107,7 @@
 
 ---
 
-## 4. 구동 방법
+## 5. 구동 방법
 
 ### 방법 A. GitHub Pages 웹 화면에서 조회하기 (PC·모바일 공통)
 
@@ -160,7 +200,7 @@ node "F:\[Project]\Git\webnovel-meta-hub\scripts\fetch-meta.mjs" --query "작품
 
 ---
 
-## 5. Calibre 연동 가이드
+## 6. Calibre 연동 가이드
 
 이 프로젝트는 **Calibre 사용자 정의 컬럼(`#custom`)을 사용하지 않으며**, 값이 없는 항목은 **빈값**으로 내보냅니다.
 
@@ -195,7 +235,7 @@ node "F:\[Project]\Git\webnovel-meta-hub\scripts\fetch-meta.mjs" --query "작품
 
 ---
 
-## 6. 출력 서식 규칙 (1~17번 고정)
+## 7. 출력 서식 규칙 (1~17번 고정)
 
 웹 화면의 **`1~17번 서식 복사`** 버튼은 아래 규칙을 강제합니다.
 
@@ -207,7 +247,7 @@ node "F:\[Project]\Git\webnovel-meta-hub\scripts\fetch-meta.mjs" --query "작품
 
 ---
 
-## 7. 폴더 구조
+## 8. 폴더 구조
 
 ```text
 webnovel-meta-hub/
@@ -230,7 +270,7 @@ webnovel-meta-hub/
 
 ---
 
-## 8. 코드 수정 및 재배포
+## 9. 코드 수정 및 재배포
 
 플랫폼 HTML/API 구조가 바뀌거나 UI를 고친 뒤 아래 3줄만 실행하면 GitHub Pages와 GitHub Actions에 모두 자동 반영됩니다.
 
@@ -242,7 +282,7 @@ git -C "F:\[Project]\Git\webnovel-meta-hub" push
 
 ---
 
-## 9. 자주 겪는 상황 / 문제 해결
+## 10. 자주 겪는 상황 / 문제 해결
 
 - **`Deploy GitHub Pages`의 `Setup Pages` 단계 실패**
   → 저장소 **Settings → Pages → Source**가 `GitHub Actions`로 설정돼 있는지 확인하고 **Re-run all jobs** 실행.
